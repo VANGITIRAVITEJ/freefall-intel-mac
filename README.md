@@ -22,13 +22,19 @@ Freefall is a voice and screen agent for macOS that works with any model: OpenAI
 
 ## Install
 
-macOS 14 or later. The upstream DMG supports Apple silicon. This fork adds an Intel source build for x86_64 Macs; see [Intel Mac setup](#intel-mac). Windows and Linux are in preview: a Windows MSI (not signed yet) and a Linux AppImage are on the [upstream releases page](https://github.com/walidboulanouar/freefall/releases).
+macOS 14 or later on an Intel Mac (x86_64). This fork builds a native Intel app and bundles the Python brain, on-device speech engine, and pinned dependencies inside the app. You do not need Python, Rust, Homebrew, Xcode, or Command Line Tools to install the release. Windows and Linux are in preview on the [upstream releases page](https://github.com/walidboulanouar/freefall/releases).
 
 <p>
-  <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-macOS.dmg"><img src="https://img.shields.io/badge/Download-Freefall%20for%20macOS-black?style=for-the-badge&logo=apple" alt="Download Freefall for macOS (DMG)"></a>
+  <a href="https://github.com/VANGITIRAVITEJ/freefall-intel-mac/releases/latest/download/Freefall-macOS-Intel.dmg"><img src="https://img.shields.io/badge/Download-Freefall%20for%20Intel%20Mac-black?style=for-the-badge&logo=apple" alt="Download Freefall for Intel Mac (DMG)"></a>
 </p>
 
-The upstream DMG is Apple-silicon-only. Intel Mac users should build the app from this fork using the steps below.
+Open the downloaded DMG, drag Freefall to Applications, and open it. The app and its brain are bundled together; no separate runtime or build step is needed. For automatic install and launch, run this one-line installer in Terminal (it verifies the release checksum before installing and opening Freefall):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/VANGITIRAVITEJ/freefall-intel-mac/main/docs/install.sh | sh
+```
+
+The installer puts the app in `/Applications`, or in `~/Applications` if the system Applications folder is not writable. macOS still requires you to grant Freefall screen recording, accessibility, and microphone permissions. Pick Demo to try it without an API key; cloud models may require a provider key and paid API usage. The speech model itself is an optional download from Settings > Voice.
 
 <p align="center">
   <sub>Special thanks to</sub><br>
@@ -42,18 +48,12 @@ The upstream DMG is Apple-silicon-only. Intel Mac users should build the app fro
   <a href="https://github.com/loootai/looot">Star looot on GitHub</a>
 </p>
 
-Apple-silicon Macs can use the upstream one-line installer (checks the SHA-256 before it installs anything, no sudo):
-
-```bash
-curl -fsSL https://walidboulanouar.github.io/freefall/install.sh | sh
-```
-
 Homebrew is not published yet. Use the one-line installer or the DMG above.
 
 From source (needs the Command Line Tools, `xcode-select --install`, no Xcode, and Python 3.11+ or [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-git clone https://github.com/walidboulanouar/freefall && cd freefall
+git clone https://github.com/VANGITIRAVITEJ/freefall-intel-mac && cd freefall-intel-mac
 make app                      # Python brain in .venv + Freefall.app, one command
 open app/build/Freefall.app
 ```
@@ -551,7 +551,7 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 
 **Windows or Linux?** In preview. Freefall runs on macOS 14 or later, and v0.2.0 adds a Windows preview (an MSI installer, not signed yet) and a Linux preview (an AppImage for X11 and Wayland), on the [releases page](https://github.com/walidboulanouar/freefall/releases). Both still need more testing on real machines, so expect rough edges and please report what you find.
 
-<a id="intel-mac"></a>**Intel Mac setup**: This fork builds the native app for the current Intel Mac and selects a separate `macos-x86_64` update channel, so it will never offer an Apple-silicon DMG. The upstream prebuilt DMG remains Apple-silicon-only. Intel source builds require macOS 14+, Xcode Command Line Tools, Python 3.11+, Rust, and OpenSSL 3. On an Intel Mac with Homebrew, install the build tools and build the app:
+<a id="intel-mac"></a>**Intel Mac setup**: Download the Intel DMG above for normal use. It contains the native app plus a relocatable Python brain and all pinned dependencies, including the on-device speech engine. The app update channel is `macos-x86_64` and will not offer an Apple-silicon build. To build from source, use macOS 14+, Xcode Command Line Tools, Python 3.11+, Rust, and OpenSSL 3:
 
 ```bash
 brew install rust openssl@3
@@ -560,11 +560,11 @@ make app
 open app/build/Freefall.app
 ```
 
-The `make app` build runs on the host architecture and keeps its Python brain in the project virtual environment. A standalone Intel DMG is not produced by the upstream packaging script yet. The first build compiles dependencies and can take several minutes.
+The `make app` source build runs on the host architecture and keeps its Python brain in the project virtual environment. The standalone Intel DMG is built by the release workflow on a native Intel macOS runner.
 
 ## Roadmap
 
-- Signed and notarized app downloads, so you do not need to build the app yourself.
+- Signed and notarized app downloads.
 - MCP server: more tools and remote brains.
 - More providers and decision backends.
 - Published latency benchmarks across models.

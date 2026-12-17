@@ -7,8 +7,7 @@ and tested on its own:
     python3 scripts/dmg_brain.py stage  --app APP --cache DIR  runtime + pinned brain into APP/Contents/Resources/brain
     python3 scripts/dmg_brain.py sign   --app APP [--identity ID]  sign the brain inside out, then the app
     python3 scripts/dmg_brain.py plan                          which release steps the environment allows
-    python3 scripts/dmg_brain.py lock                          regenerate scripts/brain-lock.txt and
-                                                               scripts/brain-lock-windows.txt (needs uv)
+    python3 scripts/dmg_brain.py lock                          regenerate the arm64, Intel and Windows locks (needs uv)
     python3 scripts/dmg_brain.py leaks  --app APP              fail if the build root or home folder is inside APP
     python  scripts/dmg_brain.py check-lock   --target windows  the Windows lock matches the pins (build-msi.ps1)
     python  scripts/dmg_brain.py check-report --target windows --report FILE
@@ -16,8 +15,8 @@ and tested on its own:
 
 The runtime is a relocatable CPython from python-build-standalone, pinned by
 exact release, version and SHA-256 below. The brain's dependencies are the
-exact pins in pyproject.toml, installed from scripts/brain-lock.txt with
---require-hashes --no-deps from PyPI only; staging fails if the lock and the
+exact pins in pyproject.toml, installed from the architecture-specific lock
+with --require-hashes --no-deps from PyPI only; staging fails if the lock and the
 pins differ. Nothing here uploads anything; notarization runs only from
 build_dmg.sh and only when its credentials are set.
 """
@@ -28,6 +27,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -41,18 +41,41 @@ ROOT = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------- the pin
 # Bump deliberately: change all four together (the release's SHA256SUMS has
 # the checksum), then rebuild and run scripts/check_dmg.sh.
-RUNTIME = {
-    "python": "3.13.18",
-    "release": "20261124",
-    "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
-    "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
+RUNTIMES = {
+    "arm64": {
+        "python": "3.13.18",
+        "release": "20261124",
+        "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
+    },
+    "x86_64": {
+        "python": "3.13.18",
+        "release": "20261124",
+        "asset": "cpython-3.13.18+20261124-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "bb16e167ec9e38368118ce3e43ba2c7852fea2cdba16e1852555a8997747f78a",
+    },
 }
-RUNTIME_URL = (
-    "https://github.com/astral-sh/python-build-standalone/releases/download/"
-    f"{RUNTIME['release']}/{RUNTIME['asset'].replace('+', '%2B')}"
-)
 
-LOCK = ROOT / "scripts" / "brain-lock.txt"  # every wheel the brain installs, by SHA-256
+
+def host_arch() -> str:
+    arch = platform.machine()
+    if arch not in RUNTIMES:
+        raise SystemExit(f"error: unsupported Mac architecture {arch!r}; expected arm64 or x86_64")
+    return arch
+
+
+def runtime_for(arch: str | None = None) -> dict[str, str]:
+    return RUNTIMES[arch or host_arch()]
+
+
+def runtime_url(runtime: dict[str, str]) -> str:
+    return (
+        "https://github.com/astral-sh/python-build-standalone/releases/download/"
+        f"{runtime['release']}/{runtime['asset'].replace('+', '%2B')}"
+    )
+
+LOCK = ROOT / "scripts" / "brain-lock.txt"  # Apple silicon wheel hashes
+INTEL_LOCK = ROOT / "scripts" / "brain-lock-macos-x86_64.txt"
 # The Windows MSI's brain (clients/windows/packaging/build-msi.ps1): base
 # dependencies only, for the python.org embeddable Python's minor version.
 WINDOWS_LOCK = ROOT / "scripts" / "brain-lock-windows.txt"
@@ -60,7 +83,7 @@ WINDOWS_PY_MINOR = "3.13"
 INDEX_URL = "https://pypi.org/simple"
 BRAIN_DIR = "Contents/Resources/brain"  # inside Freefall.app
 PY_REL = "python/bin/python3"  # inside BRAIN_DIR; BrainLaunch.swift uses the same path
-PY_MINOR = ".".join(RUNTIME["python"].split(".")[:2])
+PY_MINOR = ".".join(RUNTIMES["arm64"]["python"].split(".")[:2])
 
 # Parts of the runtime the brain never uses: GUI toolkits, test suites,
 # headers, the static library, installers, and their command-line tools.
@@ -93,13 +116,15 @@ def sha256(path: Path) -> str:
 
 
 # ---------------------------------------------------------------- fetch
-def fetch(cache: Path) -> Path:
+def fetch(cache: Path, arch: str | None = None) -> Path:
     """The pinned runtime tarball, downloaded once into `cache` and verified
     on every use. A mismatch deletes the file and stops the build."""
     cache.mkdir(parents=True, exist_ok=True)
-    dest = cache / RUNTIME["asset"]
+    runtime = runtime_for(arch)
+    url = runtime_url(runtime)
+    dest = cache / runtime["asset"]
     if not dest.exists():
-        log(f"downloading {RUNTIME['asset']}")
+        log(f"downloading {runtime['asset']}")
         tmp = dest.with_suffix(".part")
         # macOS curl uses the system trust store (a python.org or pyenv Python
         # may have no CA bundle); https only, redirects to GitHub's CDN allowed.
@@ -115,16 +140,16 @@ def fetch(cache: Path) -> Path:
                 "2",
                 "-o",
                 str(tmp),
-                RUNTIME_URL,
+                url,
             ],
             check=True,
         )
         tmp.rename(dest)
     got = sha256(dest)
-    if got != RUNTIME["sha256"]:
+    if got != runtime["sha256"]:
         dest.unlink()
-        raise SystemExit(f"error: {RUNTIME['asset']} has SHA-256 {got}, expected {RUNTIME['sha256']}; deleted it")
-    log(f"runtime CPython {RUNTIME['python']} ({RUNTIME['release']}) sha256 ok")
+        raise SystemExit(f"error: {runtime['asset']} has SHA-256 {got}, expected {runtime['sha256']}; deleted it")
+    log(f"runtime CPython {runtime['python']} ({runtime['release']}, {arch or host_arch()}) sha256 ok")
     return dest
 
 
@@ -244,6 +269,7 @@ def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str], nam
 # the extras it ships, and the Python minor version it installs into.
 TARGETS = {
     "macos": (LOCK, "aarch64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
+    "macos-intel": (INTEL_LOCK, "x86_64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
     "windows": (WINDOWS_LOCK, "x86_64-pc-windows-msvc", "win32", (), WINDOWS_PY_MINOR),
 }
 
@@ -266,8 +292,7 @@ def check_target_lock(target: str, root: Path = ROOT) -> dict[str, str]:
 
 
 def write_lock(root: Path = ROOT, target: str = "macos") -> None:
-    """Regenerate a hash lock (scripts/brain-lock.txt for the DMG,
-    scripts/brain-lock-windows.txt for the MSI) from pyproject.toml's exact pins
+    """Regenerate an architecture-specific hash lock from pyproject.toml's exact pins
     with uv (hashes from PyPI only, no config files, no resolution of extra deps)."""
     lock_path, uv_platform, _, _, minor = TARGETS[target]
     lock_file = root / lock_path.relative_to(ROOT)
@@ -380,7 +405,11 @@ def git_head(root: Path) -> str:
 
 
 def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
-    tarball = fetch(cache)
+    arch = host_arch()
+    target = "macos-intel" if arch == "x86_64" else "macos"
+    lock_file = root / TARGETS[target][0].relative_to(ROOT)
+    runtime = runtime_for(arch)
+    tarball = fetch(cache, arch)
     brain = app / BRAIN_DIR
     shutil.rmtree(brain, ignore_errors=True)
     brain.mkdir(parents=True)
@@ -407,9 +436,9 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     # --no-deps), from PyPI only, with no pip config file or PIP_* variable
     # from this machine. Then the brain itself, offline, built with the
     # setuptools the lock just installed (--no-build-isolation).
-    runtime_pins = pinned(root / "pyproject.toml")
+    runtime_pins = pinned(root / "pyproject.toml", platform="darwin", extras=BRAIN_EXTRAS, py_minor=PY_MINOR)
     pins = runtime_pins | pinned(root / "pyproject.toml", build=True)
-    check_lock(parse_lock(LOCK.read_text(encoding="utf-8")), pins)
+    check_lock(parse_lock(lock_file.read_text(encoding="utf-8")), pins, lock_file.name)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PIP_", "PYTHON"))}
     env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_INPUT="1", TMPDIR=str(work))  # scratch stays in the build folder
     common = [
@@ -441,7 +470,7 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
             "--report",
             str(report_path),
             "-r",
-            str(LOCK),
+            str(lock_file),
         ],
         "install the locked wheels",
     )
@@ -488,7 +517,7 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
             script.unlink()  # console scripts carry this build machine's absolute path
 
     manifest = {
-        "runtime": dict(RUNTIME, url=RUNTIME_URL),
+        "runtime": dict(runtime, url=runtime_url(runtime)),
         "python": PY_REL,
         "freefall": {"version": _project_version(root), "commit": git_head(root)},
         "dependencies": rows,

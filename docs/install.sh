@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install Freefall, the open-source voice and screen agent, in one line:
 #
-#   curl -fsSL https://walidboulanouar.github.io/freefall/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/VANGITIRAVITEJ/freefall-intel-mac/main/docs/install.sh | sh
 #
-# macOS 14+: downloads Freefall-macOS.dmg from the latest release of
-# https://github.com/walidboulanouar/freefall, checks it against SHA256SUMS from the same release, copies
+# macOS 14+ Intel: downloads Freefall-macOS-Intel.dmg from the latest release of
+# https://github.com/VANGITIRAVITEJ/freefall-intel-mac, checks it against SHA256SUMS from the same release, copies
 # Freefall.app to /Applications (or ~/Applications when /Applications is not
 # writable), clears the download quarantine flag on that app only, and opens it.
 # Linux: puts the AppImage in ~/.local/bin/freefall after the same check.
@@ -20,8 +20,8 @@
 #   FREEFALL_OS, FREEFALL_ARCH   override uname (tests)
 set -eu
 
-REPO='walidboulanouar/freefall'
-DMG_NAME=Freefall-macOS.dmg
+REPO='VANGITIRAVITEJ/freefall-intel-mac'
+DMG_NAME=Freefall-macOS-Intel.dmg
 APPIMAGE_NAME=Freefall-linux-x86_64.AppImage
 MSI_NAME=Freefall-windows-x64.msi
 SUMS_NAME=SHA256SUMS
@@ -94,6 +94,11 @@ download_checked() {
 }
 
 install_macos() {
+  arch=${FREEFALL_ARCH:-$(uname -m)}
+  case "$arch" in
+    x86_64 | amd64) ;;
+    *) fail "this download is for Intel Macs (x86_64); this Mac is $arch" ;;
+  esac
   ver=$(sw_vers -productVersion 2>/dev/null || echo 0)
   major=${ver%%.*}
   [ "$major" -ge 14 ] 2>/dev/null || fail "Freefall needs macOS 14 or newer (this Mac has $ver)."

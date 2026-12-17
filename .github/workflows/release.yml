@@ -1,7 +1,7 @@
 # On a v* tag: build the downloads whose build scripts are in the tree, then
 # a DRAFT release with them, SHA256SUMS, an SBOM and build provenance
 # attestations. Never publishes: a maintainer reads the draft and publishes it.
-#   Freefall-macOS.dmg              scripts/build_dmg.sh, checked by scripts/check_dmg.sh
+#   Freefall-macOS-Intel.dmg        scripts/build_dmg.sh, checked by scripts/check_dmg.sh
 #   Freefall-linux-x86_64.AppImage  clients/linux/packaging/build-appimage.sh
 #   Freefall-windows-x64.msi        clients/windows/packaging/build-msi.ps1 (bundles the
 #                                   pinned python.org embeddable Python, signed by the PSF)
@@ -50,9 +50,11 @@ jobs:
           fi
 
   dmg:
-    name: dmg
+    name: intel-dmg
     needs: version
-    runs-on: macos-latest
+    # The architecture matters: both Swift executables and the bundled Python
+    # brain must be native x86_64 for Intel Macs.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     # The signing and notary secrets live in this environment only (Settings,
     # Environments, release), so no other job or workflow can read them.
@@ -134,7 +136,7 @@ jobs:
           umask 077
           printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
           echo "FREEFALL_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
-      - name: Build Freefall.dmg (ad-hoc unless signing secrets exist)
+      - name: Build Intel Freefall.dmg (ad-hoc unless signing secrets exist)
         if: steps.has.outputs.dmg == 'true'
         # FREEFALL_SIGN_ID comes from the keychain step, which runs only with the
         # signing secrets; without it build_dmg.sh signs ad hoc.
@@ -149,12 +151,12 @@ jobs:
         if: steps.has.outputs.dmg == 'true'
         run: |
           mkdir -p out
-          cp dist/Freefall.dmg out/Freefall-macOS.dmg
+          cp dist/Freefall.dmg out/Freefall-macOS-Intel.dmg
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: steps.has.outputs.dmg == 'true'
         with:
           name: release-dmg
-          path: out/Freefall-macOS.dmg
+          path: out/Freefall-macOS-Intel.dmg
           if-no-files-found: error
           retention-days: 7
       - name: Remove the keychain and key
@@ -270,8 +272,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           mkdir -p dist
-          if [ -f packaging/homebrew/freefall.rb ] && [ -f dist/Freefall-macOS.dmg ]; then
-            sum="$(sha256sum dist/Freefall-macOS.dmg | cut -d' ' -f1)"
+          if [ -f packaging/homebrew/freefall.rb ] && [ -f dist/Freefall-macOS-Intel.dmg ]; then
+            sum="$(sha256sum dist/Freefall-macOS-Intel.dmg | cut -d' ' -f1)"
             python3 scripts/ci/fill_cask.py packaging/homebrew/freefall.rb "${TAG#v}" "$sum" dist/freefall.rb
             echo "Homebrew cask: freefall.rb, version ${TAG#v}, sha256 $sum (copy it to the tap)" >> "$GITHUB_STEP_SUMMARY"
           else

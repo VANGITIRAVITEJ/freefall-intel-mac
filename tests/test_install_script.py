@@ -22,7 +22,7 @@ if SCRIPT is None:
     pytest.skip("install.sh not present", allow_module_level=True)
 
 IS_MAC = sys.platform == "darwin" and shutil.which("hdiutil") is not None
-DMG = "Freefall-macOS.dmg"
+DMG = "Freefall-macOS-Intel.dmg"
 APPIMAGE = "Freefall-linux-x86_64.AppImage"
 
 
